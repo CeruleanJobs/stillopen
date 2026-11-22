@@ -54,6 +54,13 @@ export async function setToken(token: string | null) {
   else await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 
+/** AuthContext registers itself here so a 401 anywhere (not just the initial app-load check) signs the person
+ * out of the UI immediately, instead of leaving stale screens up with a token that no longer works. */
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler;
+}
+
 export class ApiError extends Error {
   status: number;
   fields?: Record<string, string>;
@@ -64,20 +71,56 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 15000;
+const UPLOAD_TIMEOUT_MS = 60000; // a file upload can legitimately take longer than a plain JSON call
+
+/** fetch(), but a dropped connection or a timeout becomes a plain, readable ApiError instead of a raw
+ * TypeError/AbortError the caller has to know to catch specially. */
+async function safeFetch(url: string, options: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err: any) {
+    const timedOut = err?.name === "AbortError";
+    throw new ApiError(0, timedOut ? "The request took too long. Check your connection and try again." : "Couldn't reach the server. Check your connection and try again.");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** A response body that should be JSON, parsed defensively -- a proxy error page or an unexpected 500 can send
+ * back HTML instead, which must not throw an unhandled SyntaxError. */
+function safeJsonParse(text: string): any {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function handleUnauthorized(status: number) {
+  if (status === 401) {
+    setToken(null); // the token is gone or revoked -- send the person back to sign in
+    onUnauthorized?.();
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getToken();
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(options.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const response = await safeFetch(`${API_BASE}${path}`, { ...options, headers }, REQUEST_TIMEOUT_MS);
 
   if (response.status === 204) return undefined as T;
 
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  const data = safeJsonParse(text);
 
   if (!response.ok) {
-    if (response.status === 401) await setToken(null); // the token is gone or revoked -- send the person back to sign in
+    handleUnauthorized(response.status);
     throw new ApiError(response.status, (data && data.error) || `Request failed (${response.status})`, data && data.fields);
   }
   return data as T;
@@ -88,11 +131,11 @@ async function upload<T>(path: string, form: FormData, method: "POST" | "PUT" | 
   const token = await getToken();
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${API_BASE}${path}`, { method, headers, body: form });
+  const response = await safeFetch(`${API_BASE}${path}`, { method, headers, body: form }, UPLOAD_TIMEOUT_MS);
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  const data = safeJsonParse(text);
   if (!response.ok) {
-    if (response.status === 401) await setToken(null);
+    handleUnauthorized(response.status);
     throw new ApiError(response.status, (data && data.error) || `Request failed (${response.status})`, data && data.fields);
   }
   return data as T;

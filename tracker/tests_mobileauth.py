@@ -46,6 +46,24 @@ class MobileLogin(TestCase):
         r = self.client.post("/api/v1/auth/login", data=json.dumps({"username": "ghost", "password": "x"}), content_type="application/json")
         self.assertEqual(r.status_code, 401)
 
+    def test_logging_in_again_revokes_the_previous_mobile_token_not_others(self):
+        first = self.client.post("/api/v1/auth/login", data=json.dumps({"username": "ann", "password": PW}), content_type="application/json").json()["token"]
+        _, other_raw = ApiToken.issue(self.ann, "Laptop", can_write=True)
+        second = self.client.post("/api/v1/auth/login", data=json.dumps({"username": "ann", "password": PW}), content_type="application/json").json()["token"]
+
+        self.assertIsNone(ApiToken.lookup(first), "the first mobile-login token should be revoked by the second login")
+        self.assertIsNotNone(ApiToken.lookup(second))
+        self.assertIsNotNone(ApiToken.lookup(other_raw), "a token made elsewhere must never be touched by a mobile login")
+        self.assertEqual(ApiToken.objects.filter(owner=self.ann, name="Mobile app", revoked_at__isnull=True).count(), 1)
+
+    def test_login_still_refuses_at_the_cap_from_other_tokens(self):
+        from django.test import override_settings
+
+        with override_settings(STILLOPEN_MAX_API_TOKENS=1):
+            ApiToken.issue(self.ann, "Already here", can_write=True)
+            r = self.client.post("/api/v1/auth/login", data=json.dumps({"username": "ann", "password": PW}), content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
     def test_a_token_this_endpoint_issues_also_authenticates_mcp(self):
         """One personal access token, usable on both the JSON API and /mcp/ -- the point of reusing `ApiToken`."""
         from tracker.models import SiteConfig

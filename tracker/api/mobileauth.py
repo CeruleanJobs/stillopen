@@ -21,7 +21,10 @@ from ninja.errors import HttpError
 from ninja.security import HttpBearer
 
 from ..models import ApiToken
+from ..services import assistant as tokens
 from ..services.throttle import throttled_ip
+
+MOBILE_TOKEN_NAME = "Mobile app"
 
 router = Router()
 
@@ -77,7 +80,17 @@ def mobile_login(request, data: LoginIn):
     user = authenticate(request, username=data.username.strip(), password=data.password)
     if user is None or not user.is_active:
         raise HttpError(401, "Wrong username/email or password.")
-    record, raw = ApiToken.issue(user, "Mobile app", can_write=True, days=90)
+    # Logging in again (a reinstall, a new session) replaces this flow's own prior token rather than piling up a
+    # fresh one forever -- without this, STILLOPEN_MAX_API_TOKENS eventually refuses a login with a confusing error
+    # that has no obvious fix from inside the app. Only tokens named exactly MOBILE_TOKEN_NAME are touched; any
+    # other token the person made themselves (Profile > Connect an AI assistant) is never revoked by a login here.
+    for stale in user.api_tokens.filter(name=MOBILE_TOKEN_NAME, revoked_at__isnull=True):
+        tokens.revoke(stale)
+    try:
+        tokens.check_room(user)
+    except tokens.TokenRefused as refused:
+        raise HttpError(refused.status, str(refused)) from None
+    record, raw = ApiToken.issue(user, MOBILE_TOKEN_NAME, can_write=True, days=90)
     return {
         "token": raw,
         "expires_at": record.expires_at.isoformat() if record.expires_at else None,

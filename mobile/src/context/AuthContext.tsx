@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { getToken, loadApiBase, setToken as persistToken } from "../api/client";
+import { getToken, loadApiBase, setToken as persistToken, setUnauthorizedHandler } from "../api/client";
 import * as endpoints from "../api/endpoints";
 import type { Me } from "../api/types";
 
@@ -25,6 +25,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshMe = useCallback(async () => {
     const data = await endpoints.getMe();
     setMe(data);
+  }, []);
+
+  useEffect(() => {
+    // Any 401 anywhere in the app (not just this initial check) runs this, so a token that expires or gets
+    // revoked mid-session (e.g. from the web "Connect an AI assistant" page) signs the person out here too,
+    // instead of leaving stale screens up with calls that will keep failing.
+    setUnauthorizedHandler(() => {
+      setMe(null);
+      setSignedIn(false);
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   useEffect(() => {
