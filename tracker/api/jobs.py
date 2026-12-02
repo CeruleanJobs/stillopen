@@ -16,7 +16,7 @@ from ninja.errors import HttpError
 from .. import forms
 from ..models import Application, JobSource, Posting, SiteConfig
 from ..services import fit as fit_service
-from ..services import adzuna, ai, blockedhosts, jobtext, libretranslate, scan, tracking
+from ..services import ai, blockedhosts, jobtext, libretranslate, scan, tracking
 from .common import ApiFormError, owned_job, throttle, validate_form
 
 router = Router()
@@ -106,7 +106,7 @@ def _detail(app: Application) -> dict:
         "id": app.pk, "company": app.company, "role": app.role,
         "values": {k: ("" if v is None else str(v)) for k, v in values.items()},
         "details_source": app.details_source,
-        "credit": adzuna.credit_for(app.posting) if app.posting_id else None,
+        "credit": app.posting.source_credit if app.posting_id else None,
         "options": _options(form, ["arrangement", "sponsorship", "relocation", "employment_type", "seniority"]),
         "fit": fit_service.fit_flags(app),
     }
@@ -191,7 +191,7 @@ def list_postings(request, q: str = "", source: str = "", page: int = 1, sort: s
                 "id": p.pk, "title": p.title, "company": p.company, "location": p.location, "url": p.url,
                 "source": {"id": p.source_id, "name": p.source.name, "connector": p.source.get_connector_display()},
                 "first_seen": p.first_seen_at.date().isoformat(), "last_seen": p.last_seen_at.date().isoformat(),
-                "credit": adzuna.credit_for(p), "apply_address": scan.clean_apply_address(p.apply_address), "repost": _repost(p), "tracked": p.url in tracked, "job_id": tracked.get(p.url),
+                "credit": p.source_credit, "apply_address": scan.clean_apply_address(p.apply_address), "repost": _repost(p), "tracked": p.url in tracked, "job_id": tracked.get(p.url),
             }
             for p in paged
         ],

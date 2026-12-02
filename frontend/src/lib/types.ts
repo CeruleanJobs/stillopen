@@ -57,7 +57,7 @@ export type Job = {
   repost: Repost | null;
   apply_address: string;
   skill_matched: boolean;
-  /** "Jobs by Adzuna" when the job came from an Adzuna search (their terms ask for the credit). */
+  /** The source credit and link to display with this posting. */
   credit?: { label: string; url: string } | null;
   tech_skills: TechSkill[];
   evaluated: boolean;

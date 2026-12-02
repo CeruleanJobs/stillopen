@@ -1488,6 +1488,7 @@ class JobSource(models.Model):
         ("adzuna", "Adzuna (needs a free key)"),
         ("jobtech", "JobTech Sweden"),
         ("getonbrd", "Get on Board (Latin America)"),
+        ("cerulean", "Cerulean"),
         ("bdjobs", "Bangladesh -- bdjobs.com (undocumented API, off by default -- see scan.py)"),
         ("bikroy", "Bangladesh -- bikroy.com Jobs (undocumented API, off by default -- see scan.py)"),
         ("usajobs", "USAJobs -- official US federal jobs (needs a free key)"),
@@ -1612,6 +1613,15 @@ class Posting(models.Model):
     class Meta:
         ordering = ["-last_seen_at"]
         constraints = [models.UniqueConstraint(fields=["source", "url"], name="uniq_source_url")]
+
+    @property
+    def source_credit(self) -> dict | None:
+        """The credit and link to show alongside a search result in the tracker."""
+        from tracker.services.adzuna import credit_for
+
+        if self.source.connector == "cerulean":
+            return {"label": "Cerulean", "url": self.url}
+        return credit_for(self)
 
 
 class PostingSighting(models.Model):

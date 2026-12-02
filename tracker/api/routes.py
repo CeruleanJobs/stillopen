@@ -6,7 +6,7 @@ from ninja.security import django_auth
 
 from ..context import staff_flags
 from ..models import Application, Bucket, Event, JobSource, ScoreBand, SiteConfig, Status, UserProfile
-from ..services import adzuna, ai, assist, board, careerops, dashviz, geo, guide, knowledge, liveness, notifications, preferences, quiz, scan, sourcehealth, tz, updatecheck, weekly
+from ..services import ai, assist, board, careerops, dashviz, geo, guide, knowledge, liveness, notifications, preferences, quiz, scan, sourcehealth, tz, updatecheck, weekly
 from ..services import apply as apply_service
 from ..services.cards import card_for
 from ..services.pipeline import upcoming_interviews
@@ -149,7 +149,7 @@ def _job(card, has_areas: bool, prep: dict | None = None) -> dict:
         "repost": _repost(card["repost"]),
         "apply_address": card["apply_address"],
         "skill_matched": card["skill_matched"],
-        "credit": adzuna.credit_for(app.posting) if app.posting_id else None,  # "Jobs by Adzuna", required where Adzuna's results appear
+        "credit": app.posting.source_credit if app.posting_id else None,
         "tech_skills": card["tech_skills"],
         "evaluated": app.ai_evaluated_at is not None or app.score is not None,
         "ai_evaluated": app.ai_evaluated_at is not None,

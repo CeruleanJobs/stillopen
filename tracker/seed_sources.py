@@ -206,7 +206,7 @@ REGIONAL_MORE = [
 
 # Country searches: asked with each person's own roles, one source per country (the token). `SEARCH_CONNECTORS` are the ones of this
 # kind; Jooble and Adzuna also need the site's free key and are skipped silently without it.
-SEARCH_CONNECTORS = ("jooble", "adzuna", "jobtech", "getonbrd", "bdjobs", "bikroy", "usajobs")
+SEARCH_CONNECTORS = ("jooble", "adzuna", "jobtech", "getonbrd", "cerulean", "bdjobs", "bikroy", "usajobs")
 
 _JOOBLE_COUNTRIES = [
     ("bd", "Bangladesh"), ("my", "Malaysia"), ("ae", "United Arab Emirates"), ("sa", "Saudi Arabia"), ("qa", "Qatar"),
@@ -232,7 +232,9 @@ OPEN_SEARCH = [
     ("Get on Board (Latin America)", "getonbrd", "latam"),
 ]
 
-DEFAULT_SOURCES = FEEDS + COMPANIES + REGIONAL + JOOBLE + REGIONAL_MORE + JOOBLE_MORE + ADZUNA + OPEN_SEARCH
+DEFAULT_SOURCES = FEEDS + COMPANIES + REGIONAL + JOOBLE + REGIONAL_MORE + JOOBLE_MORE + ADZUNA + OPEN_SEARCH + [
+    ("Cerulean", "cerulean", "all"),
+]
 
 # Sources whose own published terms allow showing their jobs on a public site (with a visible credit link to the original):
 # RemoteOK, Himalayas, Jobicy and Arbeitnow ask exactly that, and an employer's own hiring board exists to be seen.

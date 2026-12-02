@@ -84,7 +84,7 @@ from tracker.services import ai, fit, geo, integrations, knowledge, notification
 from tracker.services.jobtext import html_to_text
 from tracker.services.adzuna import fetch_adzuna  # noqa: F401  (looked up by name in _fetch; asked with roles via _fetch_search)
 from tracker.services.careerpage import fetch_careerpage  # noqa: F401  (looked up by name in _fetch)
-from tracker.services.openboards import fetch_getonbrd, fetch_jobtech  # noqa: F401  (same)
+from tracker.services.openboards import fetch_cerulean, fetch_getonbrd, fetch_jobtech  # noqa: F401  (same)
 from tracker.services.netguard import FetchError, safe_get
 from tracker.services.text import terms as _terms
 
@@ -671,6 +671,8 @@ def _fetch_search(connector: str, token: str, roles: list[str] | None, keys: dic
         return fetch_jooble(token, roles, keys.get("jooble", ""))
     if connector == "adzuna":
         return fetch_adzuna(token, roles, (keys.get("adzuna_id", ""), keys.get("adzuna_key", "")))
+    if connector == "cerulean":
+        return fetch_cerulean(token, roles)
     if connector == "jobtech":
         return fetch_jobtech(token, roles)
     if connector == "getonbrd":

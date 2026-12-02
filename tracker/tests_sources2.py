@@ -11,7 +11,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase
 
-from tracker import seed_sources
+from tracker import mcp_tools, seed_sources
 from tracker.admin import SiteConfigForm
 from tracker.models import Application, JobSource, Posting, SearchArea, SiteConfig, UserProfile
 from tracker.seed import ensure_default_sources
@@ -135,6 +135,65 @@ class OpenBoardConnectors(TestCase):
         get.return_value = reply({}, 503)
         with self.assertRaises(FetchError):
             openboards.fetch_jobtech("se", ["a"])
+
+
+class CeruleanSearch(TestCase):
+    url = "https://ceruleanjobs.com/jobs/example-watchmaker/"
+    job = {
+        "title": "Watchmaker", "url": url, "localizedUrl": "https://ceruleanjobs.ch/emploi/exemple/",
+        "brand": {"name": "Example House"}, "city": "Geneva", "region": "Geneva", "country": "Switzerland",
+        "summary": "Repair mechanical watches.", "datePosted": "2026-10-01T00:00:00Z", "pay": "CHF 72,000",
+    }
+
+    @mock.patch("tracker.services.openboards.safe_get")
+    def test_role_queries_are_bounded_encoded_and_deduplicated(self, get):
+        get.return_value = reply({"results": [self.job, {**self.job, "url": ""}, {**self.job, "url": "https://example.com/apply"}]})
+        rows = openboards.fetch_cerulean("all", ["watchmaker", "R&D / engineer", "retail", "fourth"])
+        self.assertEqual([c.args[0].split("?", 1)[1] for c in get.call_args_list],
+                         ["query=watchmaker&limit=48", "query=R%26D%20%2F%20engineer&limit=48", "query=retail&limit=48"])
+        self.assertEqual(rows, [{"title": "Watchmaker", "company": "Example House", "url": self.url,
+                                 "location": "Geneva, Switzerland", "description": self.job["summary"],
+                                 "salary": self.job["pay"], "posted": "2026-10-01"}])
+
+    @mock.patch("tracker.services.openboards.safe_get")
+    def test_missing_optional_fields_do_not_turn_cerulean_into_the_employer(self, get):
+        get.return_value = reply({"results": [{"title": "Watchmaker", "url": self.url, "brand": {"name": ""}}]})
+        [row] = openboards.fetch_cerulean("all", ["watchmaker"])
+        self.assertEqual(row["company"], "Company not stated")
+        for field in ("location", "description", "posted", "salary"):
+            self.assertEqual(row[field], "")
+
+    @mock.patch("tracker.services.openboards.safe_get")
+    def test_no_roles_empty_results_and_errors(self, get):
+        self.assertEqual(openboards.fetch_cerulean("all", []), [])
+        get.assert_not_called()
+        get.return_value = reply({"results": []})
+        self.assertEqual(openboards.fetch_cerulean("all", ["watchmaker"]), [])
+        for response in (reply({}, 503), reply({"results": None})):
+            get.return_value = response
+            with self.assertRaises(FetchError):
+                openboards.fetch_cerulean("all", ["watchmaker"])
+
+    @mock.patch("tracker.services.openboards.safe_get")
+    def test_scan_keeps_the_employer_and_credits_the_original_listing(self, get):
+        cache.clear()
+        user = person(roles="Watchmaker")
+        self.assertIn(("Cerulean", "cerulean", "all"), seed_sources.DEFAULT_SOURCES)
+        JobSource.objects.create(name="Cerulean", connector="cerulean", board_token="all")
+        get.return_value = reply({"results": [self.job]})
+        run = scan.start_run(user, background=False)
+        self.assertEqual(run.added, 1)
+        app = Application.objects.get(owner=user)
+        self.assertEqual((app.company, app.url), ("Example House", self.url))
+        self.client.force_login(user)
+        postings = self.client.get("/api/v1/postings").json()["postings"]
+        detail = self.client.get(f"/api/v1/jobs/{app.pk}/details").json()
+        cards = self.client.get("/api/v1/dashboard").json()["jobs"]
+        with mcp_tools.acting_as(user):
+            mcp_job = mcp_tools.get_application(app.pk)
+        for row in (postings[0], detail, cards[0], mcp_job):
+            self.assertEqual(row["credit"], {"label": "Cerulean", "url": self.url})
+        self.assertFalse(public.public_postings().exists())
 
 
 class SeedLists(TestCase):

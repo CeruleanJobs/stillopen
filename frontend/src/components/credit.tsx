@@ -1,4 +1,4 @@
-/** "Jobs by Adzuna", linked to Adzuna: required by Adzuna's terms wherever one of its results is shown. Renders nothing for any other job. */
+/** The source credit and link to display with this posting. */
 export type Credit = { label: string; url: string };
 
 export function CreditLink({ credit, className }: { credit?: Credit | null; className?: string }) {

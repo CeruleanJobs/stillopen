@@ -63,7 +63,7 @@ def _status(name: str) -> Status:
 
 
 def _app(app_id: int) -> Application:
-    app = Application.objects.select_related("status", "status__bucket", "source").filter(owner=_owner(), pk=app_id).first()
+    app = Application.objects.select_related("status", "status__bucket", "source", "posting__source").filter(owner=_owner(), pk=app_id).first()
     if not app:
         raise ValueError(f"No application with id {app_id}.")
     return app
@@ -84,6 +84,7 @@ def _row(app: Application, config: SiteConfig, today=None) -> dict:
         "days_left": app.days_left(today),
         "applied_date": app.applied_date.isoformat() if app.applied_date else None,
         "url": app.url,
+        "credit": app.posting.source_credit if app.posting_id else None,
     }
 
 
@@ -114,7 +115,7 @@ def summary() -> dict:
 def list_applications(tab: str = "", status: str = "", query: str = "", limit: int = 30) -> list[dict]:
     """tab = a dashboard tab label (e.g. 'To apply'); status = exact status name; query matches company/role/notes."""
     config = _config()
-    qs = Application.objects.filter(owner=_owner(), archived_at__isnull=True).select_related("status", "status__bucket", "source")
+    qs = Application.objects.filter(owner=_owner(), archived_at__isnull=True).select_related("status", "status__bucket", "source", "posting__source")
     if status:
         qs = qs.filter(status__name__iexact=status)
     if query:

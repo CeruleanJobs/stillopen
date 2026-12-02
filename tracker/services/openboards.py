@@ -1,10 +1,11 @@
-"""Keyless regional job searches that publish an open API, each asked with one person's own target roles.
+"""Keyless job searches that publish an open API, each asked with one person's own target roles.
 
-Checked live and against their own published terms when added (2026-10):
+Checked live and against their own published terms when added:
 - JobTech / Platsbanken (Sweden): the Swedish Public Employment Service's JobSearch API; open data, no key.
 - Get on Board (Latin America tech jobs): its public REST API reference documents the job search without a key.
+- Cerulean (luxury industry worldwide): documented, key-free job search, with credit and a link to each listing.
 
-Both are searches (like Jooble), so the answer depends on whose roles were asked for. Neither is allowed on the public
+These are searches (like Jooble), so the answer depends on whose roles were asked for. They are kept off the public
 board (`seed_sources.PUBLIC_OK_CONNECTORS` is an allow-list and they are not in it). Every URL goes through `netguard.safe_get`.
 """
 import html
@@ -31,8 +32,11 @@ def role_list(roles, limit: int = ROLES_PER_PLACE) -> list[str]:
     return [r.strip() for r in (roles or []) if r and r.strip()][:limit]
 
 
-def _json(url: str) -> dict:
-    resp = safe_get(url, timeout=20, headers={"Accept": "application/json"})
+def _json(url: str, *, user_agent: str = "") -> dict:
+    headers = {"Accept": "application/json"}
+    if user_agent:
+        headers["User-Agent"] = user_agent
+    resp = safe_get(url, timeout=20, headers=headers)
     if resp.status_code == 429:
         raise FetchError("The service's free limit was reached; it is tried again on a later search.")
     if resp.status_code != 200:
@@ -111,5 +115,35 @@ def fetch_getonbrd(token: str, roles: list[str] | None = None) -> list[dict]:
                 "title": (attrs.get("title") or "").strip(), "url": link, "location": where, "company": str(company).strip(),
                 "description": blurb(" ".join(str(attrs.get(k) or "") for k in ("projects", "functions", "description"))),
                 "salary": salary, "posted": posted,
+            })
+    return out
+
+
+def fetch_cerulean(token: str, roles: list[str] | None = None) -> list[dict]:
+    """Search worldwide openings by role. Keep the listing URL returned by Cerulean for attribution."""
+    if token != "all":
+        raise FetchError("Use 'all' for the worldwide Cerulean search.")
+    out, seen = [], set()
+    for role in role_list(roles):
+        data = _json(
+            f"https://ceruleanjobs.com/api/search?query={quote(role, safe='')}&limit=48",
+            user_agent="StillOpen (+https://github.com/Druvo/stillopen)",
+        )
+        results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(results, list):
+            raise FetchError("Cerulean did not return a list of openings.")
+        for job in results:
+            url = job.get("url") or ""
+            title = (job.get("title") or "").strip()
+            company = ((job.get("brand") or {}).get("name") or "").strip()
+            if not title or not url.startswith("https://ceruleanjobs.com/jobs/") or url in seen:
+                continue
+            seen.add(url)
+            places = (job.get("city"), job.get("region"), job.get("country"))
+            out.append({
+                "title": title, "url": url, "company": company or "Company not stated",
+                "location": ", ".join(dict.fromkeys(place for place in places if place)),
+                "description": job.get("description") or job.get("summary") or "",
+                "posted": (job.get("datePosted") or "")[:10], "salary": job.get("pay") or "",
             })
     return out
